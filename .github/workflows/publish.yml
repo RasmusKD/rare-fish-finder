@@ -105,7 +105,7 @@ jobs:
           cp build/libs/*+26.4.jar dist/
 
       # Every release gets a changelog without anyone writing one: the
-      # commit subjects since the previous tag, minus the version bump.
+      # subjects since the previous tag of the commits that change src.
       - name: Collect changelog
         id: changelog
         run: |
@@ -113,7 +113,7 @@ jobs:
           {
             echo "text<<CHANGELOG_EOF"
             if [ -n "$prev" ]; then
-              git log --pretty='- %s' "$prev..${GITHUB_REF_NAME}" | grep -v '^- Version ' || true
+              git log --pretty='- %s' "$prev..${GITHUB_REF_NAME}" -- src | grep -v '^- Version ' || true
             fi
             echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"
@@ -153,6 +153,12 @@ jobs:
         with:
           modrinth-id: FVGRgACI
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          # The mod id cloth-config2 is no Modrinth project, so the list is written out.
+          dependencies: |
+            fabric-api(required)
+            cloth-config(required)
+            modmenu(optional)
+            xaeros-minimap(optional)
           changelog: ${{ steps.changelog.outputs.text }}
           files: dist/*+26.1.jar
           loaders: fabric
@@ -166,6 +172,12 @@ jobs:
         with:
           modrinth-id: FVGRgACI
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          # The mod id cloth-config2 is no Modrinth project, so the list is written out.
+          dependencies: |
+            fabric-api(required)
+            cloth-config(required)
+            modmenu(optional)
+            xaeros-minimap(optional)
           changelog: ${{ steps.changelog.outputs.text }}
           files: dist/*+26.3.jar
           loaders: fabric
@@ -179,6 +191,12 @@ jobs:
         with:
           modrinth-id: FVGRgACI
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          # The mod id cloth-config2 is no Modrinth project, so the list is written out.
+          dependencies: |
+            fabric-api(required)
+            cloth-config(required)
+            modmenu(optional)
+            xaeros-minimap(optional)
           changelog: ${{ steps.changelog.outputs.text }}
           files: dist/*+26.4.jar
           loaders: fabric
