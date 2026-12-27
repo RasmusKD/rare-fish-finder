@@ -1,8 +1,15 @@
 package com.rasmus.rarefishfinder.util;
 
+import com.rasmus.rarefishfinder.collection.FishCollection;
 import net.minecraft.world.entity.animal.fish.TropicalFish;
 
+import java.util.Set;
+import java.util.stream.Collectors;
+
 public final class RareFishVariants {
+
+    private static final Set<Integer> COMMON = TropicalFish.COMMON_VARIANTS.stream()
+            .map(TropicalFish.Variant::getPackedId).collect(Collectors.toUnmodifiableSet());
 
     private RareFishVariants() {
     }
@@ -13,12 +20,11 @@ public final class RareFishVariants {
      * name, render-distance and map hooks, so they cannot disagree.
      */
     public static boolean isRare(TropicalFish fish) {
-        TropicalFish.Variant variant = new TropicalFish.Variant(
-                fish.getPattern(),
-                fish.getBaseColor(),
-                fish.getPatternColor()
-        );
-        return !TropicalFish.COMMON_VARIANTS.contains(variant);
+        return isRare(FishCollection.packedOf(fish));
+    }
+
+    public static boolean isRare(int packed) {
+        return !COMMON.contains(packed);
     }
 
     /**
