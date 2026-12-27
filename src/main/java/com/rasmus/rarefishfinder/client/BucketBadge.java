@@ -28,8 +28,8 @@ public final class BucketBadge {
 
     public static void draw(GuiGraphicsExtractor extractor, int slotX, int slotY, int packed) {
         TropicalFish.Variant variant = new TropicalFish.Variant(packed);
-        int base = 0xFF000000 | variant.baseColor().getTextureDiffuseColor();
-        int pattern = 0xFF000000 | variant.patternColor().getTextureDiffuseColor();
+        int base = GuiSprites.dye(variant.baseColor());
+        int pattern = GuiSprites.dye(variant.patternColor());
         // bottom right corner: buckets never stack and have no durability
         // bar, so that spot is always free
         int x = slotX + 8;

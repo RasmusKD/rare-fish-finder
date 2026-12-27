@@ -1,5 +1,7 @@
 package com.rasmus.rarefishfinder.client;
 
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
@@ -23,5 +25,21 @@ public final class GuiSprites {
             int x, int y, float u, float v, int width, int height, int textureWidth, int textureHeight) {
         graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, u, v, width, height,
                 textureWidth, textureHeight);
+    }
+
+    /** The mouse in GUI coordinates while something is being drawn. */
+    public static int mouseX(GuiGraphicsExtractor graphics) {
+        Minecraft client = Minecraft.getInstance();
+        return (int) client.mouseHandler.getScaledXPos(client.getWindow());
+    }
+
+    public static int mouseY(GuiGraphicsExtractor graphics) {
+        Minecraft client = Minecraft.getInstance();
+        return (int) client.mouseHandler.getScaledYPos(client.getWindow());
+    }
+
+    /** The opaque color the game tints fish with. */
+    public static int dye(DyeColor color) {
+        return 0xFF000000 | color.getTextureDiffuseColor();
     }
 }

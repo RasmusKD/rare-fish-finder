@@ -6,8 +6,8 @@ name: Publish
 # from the tag, so v2.8.1-release published a version literally called
 # "2.8.1-release".
 #
-# Verifies both jars against ALL their supported Minecraft versions, then builds
-# the two jars, attaches them to a GitHub release, and publishes to Modrinth.
+# Verifies every jar against ALL its supported Minecraft versions, then builds
+# the three jars, attaches them to a GitHub release, and publishes to Modrinth.
 #
 # Modrinth setup (one-time):
 #   1. Create the project on https://modrinth.com and note its project ID
@@ -34,7 +34,7 @@ permissions:
   contents: write
 
 jobs:
-  # The 26.1/26.2 jar and the 26.3 jar are separate builds and NOT
+  # The 26.1/26.2, 26.3 and 26.4 jars are separate builds and NOT
   # source-compatible (see VERSIONS.md). A build against only one version is
   # how 2.5.2 and 2.8.0 both shipped crashing on 26.2 - each compiled fine
   # against the version its author had configured, and nothing checked the
@@ -52,22 +52,16 @@ jobs:
         # Loom's setup, before a line of this mod compiles, with an error that
         # reads like a Loom bug. Override one without the other and the leg is
         # red for a reason that has nothing to do with the code under test.
+        # The 26.3 and 26.4 pins are in gradle-<target>.properties.
         include:
           - minecraft: "26.1.2"
-            fabric: "0.155.2+26.1.2"
-            cloth: "26.1.154"
-            modmenu: "18.0.0"
-            target: ""
+            args: "-Pminecraft_version=26.1.2 -Pfabric_version=0.155.5+26.1.2 -Pclothconfig_version=26.1.154 -Pmodmenu_version=18.0.0 -Ploader_version=0.19.5"
           - minecraft: "26.2"
-            fabric: "0.158.0+26.2"
-            cloth: "26.2.155"
-            modmenu: "20.0.3"
-            target: ""
+            args: "-Pminecraft_version=26.2 -Pfabric_version=0.161.2+26.2 -Pclothconfig_version=26.2.155 -Pmodmenu_version=20.0.3 -Ploader_version=0.19.5"
           - minecraft: "26.3"
-            fabric: "0.163.0+26.3"
-            cloth: "26.3.158"
-            modmenu: "21.0.0"
-            target: "26.3"
+            args: "-PmcTarget=26.3"
+          - minecraft: "26.4.1"
+            args: "-PmcTarget=26.4"
     steps:
       - uses: actions/checkout@v7
 
@@ -79,14 +73,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Build against Minecraft ${{ matrix.minecraft }}
-        run: >
-          ./gradlew build
-          -Pminecraft_version=${{ matrix.minecraft }}
-          -Pfabric_version=${{ matrix.fabric }}
-          -Pclothconfig_version=${{ matrix.cloth }}
-          -Pmodmenu_version=${{ matrix.modmenu }}
-          -Ploader_version=0.19.5
-          ${{ matrix.target != '' && format('-PmcTarget={0}', matrix.target) || '' }}
+        run: ./gradlew build ${{ matrix.args }}
 
   publish:
     needs: verify
@@ -106,14 +93,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # Two jars: the default build (26.1 and 26.2) and the 26.3 build.
-      - name: Build both jars
+      # Three jars: the default build (26.1 and 26.2), 26.3 and 26.4.
+      - name: Build the three jars
         run: |
           ./gradlew clean build
           mkdir dist
           cp build/libs/*+26.1.jar dist/
           ./gradlew clean build -PmcTarget=26.3
           cp build/libs/*+26.3.jar dist/
+          ./gradlew clean build -PmcTarget=26.4
+          cp build/libs/*+26.4.jar dist/
 
       # Every release gets a changelog without anyone writing one: the
       # commit subjects since the previous tag, minus the version bump.
@@ -145,7 +134,16 @@ jobs:
           changelog: ${{ steps.changelog.outputs.text }}
           files: dist/*+26.3.jar
           loaders: fabric
-          game-versions: ">=26.3"
+          game-versions: ">=26.3 <26.4"
+
+      - name: Publish the 26.4 jar to the GitHub release
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          changelog: ${{ steps.changelog.outputs.text }}
+          files: dist/*+26.4.jar
+          loaders: fabric
+          game-versions: ">=26.4"
 
       - name: Publish to Modrinth
         if: env.MODRINTH_TOKEN != ''
@@ -171,4 +169,17 @@ jobs:
           changelog: ${{ steps.changelog.outputs.text }}
           files: dist/*+26.3.jar
           loaders: fabric
-          game-versions: ">=26.3"
+          game-versions: ">=26.3 <26.4"
+
+      - name: Publish the 26.4 jar to Modrinth
+        if: env.MODRINTH_TOKEN != ''
+        uses: Kir-Antipov/mc-publish@v3.3
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        with:
+          modrinth-id: FVGRgACI
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          changelog: ${{ steps.changelog.outputs.text }}
+          files: dist/*+26.4.jar
+          loaders: fabric
+          game-versions: ">=26.4"

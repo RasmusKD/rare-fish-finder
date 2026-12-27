@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.rasmus.rarefishfinder.client.RareFishFinderClient;
 import com.rasmus.rarefishfinder.client.Toasts;
 import com.rasmus.rarefishfinder.collection.FishCollection;
+import com.rasmus.rarefishfinder.config.TropicalFishConfig;
 import com.rasmus.rarefishfinder.gui.CollectionScreen;
 import com.rasmus.rarefishfinder.gui.NewCatchToast;
 import java.lang.reflect.Method;
@@ -38,6 +39,9 @@ public class RareFishFinderClientGameTest implements FabricClientGameTest {
             run(context, failures, "rareFirstCatchPlaysFanfare", () -> rareFirstCatchPlaysFanfare());
             run(context, failures, "rightClickTogglesACell", () -> rightClickTogglesACell(context));
             run(context, failures, "resetNeedsTwoPresses", () -> resetNeedsTwoPresses(context));
+            run(context, failures, "namesAndGlowStayOnTheClient", () -> namesAndGlowStayOnTheClient(context, world));
+            run(context, failures, "aScoopedFishCounts", () -> aScoopedFishCounts(context, world));
+            run(context, failures, "fishTabOpens", () -> fishTabOpens(context));
             if (FabricLoader.getInstance().isModLoaded("fancytoasts")) {
                 run(context, failures, "fancyToastsShowsRarityAndFanfare",
                         () -> fancyToastsShowsRarityAndFanfare(context));
@@ -141,6 +145,114 @@ public class RareFishFinderClientGameTest implements FabricClientGameTest {
         check(context.computeOnClient(client -> FishCollection.totalCatches()) == 0,
                 "reset must clear the catch counts too");
         context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.waitTicks(5);
+    }
+
+    private static void summon(TestSingleplayerContext world, String at, String extra) {
+        world.getServer().runCommand("summon tropical_fish " + at + " {NoAI:1b,NoGravity:1b,Invulnerable:1b,Variant:"
+                + rarePacked() + extra + "}");
+    }
+
+    private static TropicalFish clientFish(net.minecraft.client.Minecraft client) {
+        for (var entity : client.level.entitiesForRendering()) {
+            if (entity instanceof TropicalFish fish) {
+                return fish;
+            }
+        }
+        return null;
+    }
+
+    private static List<TropicalFish> serverFish(net.minecraft.server.MinecraftServer server) {
+        List<TropicalFish> found = new ArrayList<>();
+        server.overworld().getAllEntities().forEach(entity -> {
+            if (entity instanceof TropicalFish fish) {
+                found.add(fish);
+            }
+        });
+        return found;
+    }
+
+    private static void namesAndGlowStayOnTheClient(ClientGameTestContext context, TestSingleplayerContext world) {
+        context.runOnClient(client -> {
+            TropicalFishConfig.get().namesEnabled = true;
+            TropicalFishConfig.get().glowOnlyUncollected = false;
+            TropicalFishConfig.get().glowMode = TropicalFishConfig.GlowMode.RARE;
+        });
+        world.getServer().runCommand("kill @e[type=tropical_fish]");
+        world.getServer().runCommand("tp @p 0.5 -60 0.5 0 0");
+        summon(world, "0.5 -58.6 3.5", "");
+        context.waitFor(client -> clientFish(client) != null);
+        context.waitTicks(20);
+        context.takeScreenshot("rff-fish-label");
+        check(context.computeOnClient(client -> clientFish(client).hasCustomName()), "a rare fish has its label");
+        check(context.computeOnClient(client -> clientFish(client).isCurrentlyGlowing()), "a rare fish glows");
+        world.getServer().runOnServer(server -> {
+            check(serverFish(server).size() == 1, "one fish in the world");
+            check(!serverFish(server).getFirst().hasCustomName(), "the label is not saved with the fish");
+            check(!serverFish(server).getFirst().isCurrentlyGlowing(), "the world's own fish does not glow");
+        });
+        context.runOnClient(client -> TropicalFishConfig.get().glowMode = TropicalFishConfig.GlowMode.OFF);
+        context.waitTicks(5);
+        check(!context.computeOnClient(client -> clientFish(client).isCurrentlyGlowing()), "off means off");
+
+        world.getServer().runCommand("kill @e[type=tropical_fish]");
+        context.waitTicks(30);
+        summon(world, "0.5 -58.6 3.5", ",CustomName:\"Bob\"");
+        context.waitFor(client -> clientFish(client) != null);
+        context.runOnClient(client -> TropicalFishConfig.get().namesEnabled = false);
+        context.waitTicks(20);
+        world.getServer().runOnServer(server -> check(serverFish(server).getFirst().hasCustomName(),
+                "a name the player gave stays when labels are off"));
+        world.getServer().runCommand("kill @e[type=tropical_fish]");
+        context.waitTicks(30);
+    }
+
+    private static void aScoopedFishCounts(ClientGameTestContext context, TestSingleplayerContext world) {
+        world.getServer().runCommand("gamemode survival @p");
+        world.getServer().runCommand("item replace entity @p weapon.mainhand with water_bucket");
+        world.getServer().runCommand("tp @p 0.5 -60 0.5 0 0");
+        summon(world, "0.5 -58.6 2.5", "");
+        context.waitFor(client -> clientFish(client) != null);
+        context.waitTicks(10);
+        int before = context.computeOnClient(client -> FishCollection.catches(rarePacked()));
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+        context.waitTicks(5);
+        check(context.computeOnClient(client -> FishCollection.catches(rarePacked())) == before,
+                "a catch waits for the server's answer");
+        context.waitTicks(40);
+        check(context.computeOnClient(client -> FishCollection.catches(rarePacked())) == before + 1,
+                "the scooped fish counts once");
+    }
+
+    private static void fishTabOpens(ClientGameTestContext context) {
+        context.runOnClient(client -> {
+            for (int i = 0; i < PATTERNS.length; i++) {
+                FishCollection.markCollected(new TropicalFish.Variant(PATTERNS[i], COLORS[i], COLORS[15 - i]).getPackedId());
+            }
+            client.setScreenAndShow(new net.minecraft.client.gui.screens.advancements.AdvancementsScreen(
+                    client.player.connection.getAdvancements()));
+        });
+        context.waitTicks(5);
+        // The scooped fish has earned Husbandry, so ours is the second tab.
+        clickInAdvancements(context, 32 + 14, -12);
+        context.takeScreenshot("rff-fish-tab");
+        // The page is up when a click on its first pattern opens the collection.
+        clickInAdvancements(context, 9 + 66 + 13, 18 + 4 + 13);
+        context.waitForScreen(CollectionScreen.class);
+        context.runOnClient(client -> client.setScreenAndShow(null));
+        context.waitTicks(5);
+    }
+
+    /** Left-clicks a point counted from the advancement window's corner. */
+    private static void clickInAdvancements(ClientGameTestContext context, int x, int y) {
+        double[] pos = context.computeOnClient(client -> {
+            var window = client.getWindow();
+            double scale = window.getScreenWidth() / (double) window.getGuiScaledWidth();
+            return new double[] {((window.getGuiScaledWidth() - 252) / 2 + x) * scale,
+                    ((window.getGuiScaledHeight() - 140) / 2 + y) * scale};
+        });
+        context.getInput().setCursorPos(pos[0], pos[1]);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         context.waitTicks(5);
     }
 

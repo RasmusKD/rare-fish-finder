@@ -10,8 +10,6 @@ import net.minecraft.client.gui.components.toasts.Toast;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.animal.fish.TropicalFish;
 import org.jspecify.annotations.Nullable;
 
@@ -21,7 +19,7 @@ import org.jspecify.annotations.Nullable;
  * screen), a gold title and the challenge fanfare for rares, and the
  * variant's collection number so progress shows without opening the screen.
  */
-public class NewCatchToast implements Toast {
+public class NewCatchToast extends FanfareToast {
 
     private static final Identifier BACKGROUND_SPRITE = Identifier.withDefaultNamespace("toast/advancement");
     private static final double DISPLAY_MS = 5000.0;
@@ -118,10 +116,10 @@ public class NewCatchToast implements Toast {
     }
 
     @Override
-    public @Nullable SoundEvent getSoundEvent() {
+    protected boolean hasFanfare() {
         // A first rare catch is the moment players hunt for, so it gets the
         // challenge fanfare like a milestone; common first catches stay quiet.
-        return rare ? SoundEvents.UI_TOAST_CHALLENGE_COMPLETE : null;
+        return rare;
     }
 
     @Override

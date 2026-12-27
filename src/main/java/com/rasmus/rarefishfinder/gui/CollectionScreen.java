@@ -1,5 +1,6 @@
 package com.rasmus.rarefishfinder.gui;
 
+import com.rasmus.rarefishfinder.client.GuiSprites;
 import com.rasmus.rarefishfinder.client.MouseButtons;
 import com.rasmus.rarefishfinder.collection.FishCollection;
 import com.rasmus.rarefishfinder.config.TropicalFishConfig;
@@ -22,7 +23,7 @@ import net.minecraft.world.item.DyeColor;
  * (pressed twice) empties the whole collection, for players whose record no
  * longer matches the buckets they own.
  */
-public final class CollectionScreen extends Screen {
+public final class CollectionScreen extends ModScreen {
     private static final TropicalFish.Pattern[] PATTERNS = TropicalFish.Pattern.values();
     private static final DyeColor[] COLORS = DyeColor.values();
     private static final int CELL = 12;
@@ -144,10 +145,7 @@ public final class CollectionScreen extends Screen {
     // Drawn in the background pass so the buttons, which the base class
     // extracts afterwards, end up on top of the panel instead of under it.
     @Override
-    public void extractBackground(GuiGraphicsExtractor extractor, int mouseX, int mouseY,
-            float partialTick) {
-        super.extractBackground(extractor, mouseX, mouseY, partialTick);
-
+    protected void drawBackground(GuiGraphicsExtractor extractor, int mouseX, int mouseY) {
         int panelWidth = PANEL_PAD + GRID + PANEL_PAD + INFO_WIDTH + PANEL_PAD;
         int panelHeight = PANEL_PAD + 24 + GRID + PANEL_PAD;
         extractor.fill(panelX - 2, panelY - 2, panelX + panelWidth + 2, panelY + panelHeight + 2,
@@ -180,8 +178,8 @@ public final class CollectionScreen extends Screen {
                 boolean collected = FishCollection.isCollected(packed);
                 if (collected) {
                     patternCollected++;
-                    int base = COLORS[row].getTextureDiffuseColor();
-                    int pat = COLORS[col].getTextureDiffuseColor();
+                    int base = GuiSprites.dye(COLORS[row]);
+                    int pat = GuiSprites.dye(COLORS[col]);
                     // left half base color, right half pattern color,
                     // split dead center so neither color gets squeezed
                     extractor.fill(x + 1, y + 1, x + CELL / 2, y + CELL - 1, base);
@@ -293,13 +291,6 @@ public final class CollectionScreen extends Screen {
     private int infoLine(GuiGraphicsExtractor extractor, int x, int y, String text, int color) {
         extractor.text(this.font, Component.literal(text).getVisualOrderText(), x, y, color, true);
         return y + 11;
-    }
-
-    private static int dim(int argb) {
-        int r = (argb >> 16 & 0xFF) * 35 / 100;
-        int g = (argb >> 8 & 0xFF) * 35 / 100;
-        int b = (argb & 0xFF) * 35 / 100;
-        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     private static String niceName(String serialized) {

@@ -1,5 +1,7 @@
 package com.rasmus.rarefishfinder.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
+import com.rasmus.rarefishfinder.client.GuiSprites;
 import com.rasmus.rarefishfinder.gui.FishTabView;
 import java.util.Map;
 import net.minecraft.advancements.AdvancementHolder;
@@ -20,17 +22,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Fish Collection tab on 26.2, where AdvancementsScreen no longer passes the
- * window origin to any extract method:
- *
- * <pre>
- * extractInside(graphics)
- * extractWindow(graphics, mouseX, mouseY)
- * extractTooltips(graphics, mouseX, mouseY)
- * </pre>
- *
- * The two ints on extractWindow are the MOUSE, not the origin: vanilla
- * forwards extractRenderState's own mouseX/mouseY. Reading them as an origin
- * compiles and loads happily and then draws the tab wherever the cursor is,
+ * window origin to any extract method (the ints it had there until 26.4 are
+ * the mouse),
  * so the origin is recomputed here from the screen size, exactly as vanilla
  * 26.1 computed it before handing it down.
  *
@@ -53,9 +46,10 @@ public abstract class AdvancementsScreenModernMixin extends Screen {
     }
 
     @Inject(method = "extractWindow", at = @At("TAIL"))
-    private void rff$drawFishTab(GuiGraphicsExtractor graphics, int mouseX, int mouseY, CallbackInfo ci) {
+    private void rff$drawFishTab(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor graphics) {
         rff$view.drawTab(this.font, this.tabs, graphics,
-                FishTabView.originX(this.width), FishTabView.originY(this.height), mouseX, mouseY);
+                FishTabView.originX(this.width), FishTabView.originY(this.height),
+                GuiSprites.mouseX(graphics), GuiSprites.mouseY(graphics));
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
@@ -76,7 +70,7 @@ public abstract class AdvancementsScreenModernMixin extends Screen {
     }
 
     @Inject(method = "extractTooltips", at = @At("HEAD"), cancellable = true)
-    private void rff$suppressTooltips(GuiGraphicsExtractor graphics, int mouseX, int mouseY, CallbackInfo ci) {
+    private void rff$suppressTooltips(CallbackInfo ci) {
         if (rff$view.suppressTooltips()) {
             ci.cancel();
         }

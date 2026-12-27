@@ -1,5 +1,6 @@
 package com.rasmus.rarefishfinder.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import com.rasmus.rarefishfinder.client.BucketBadge;
 import com.rasmus.rarefishfinder.config.TropicalFishConfig;
 import com.rasmus.rarefishfinder.tooltip.FishTooltipRenderer;
@@ -31,8 +32,7 @@ public class ContainerScreenMixin {
     // extractContents ends after the nextStratum call (above every item) but
     // before tooltips, the exact phase ItemLocks draws its lock icons in.
     @Inject(method = "extractContents", at = @At("TAIL"))
-    private void drawBucketColors(GuiGraphicsExtractor extractor, int mouseX, int mouseY,
-            float partialTick, CallbackInfo ci) {
+    private void drawBucketColors(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor extractor) {
         if (!TropicalFishConfig.get().showBucketColors) {
             return;
         }

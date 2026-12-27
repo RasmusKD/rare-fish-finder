@@ -1,6 +1,6 @@
-# 26.1 vs 26.2 vs 26.3
+# 26.1 vs 26.2 vs 26.3 vs 26.4
 
-Two jars: `rarefishfinder-X.Y.Z+26.1.jar` runs on 26.1.x and 26.2 (`minecraft >=26.1 <26.3`), `rarefishfinder-X.Y.Z+26.3.jar` runs on 26.3 (`minecraft >=26.3`). The runtime uses mojmap names directly, so
+Three jars (26.4 in its own section below): `rarefishfinder-X.Y.Z+26.1.jar` runs on 26.1.x and 26.2 (`minecraft >=26.1 <26.3`), `rarefishfinder-X.Y.Z+26.3.jar` runs on 26.3 (`minecraft >=26.3 <26.4`). The runtime uses mojmap names directly, so
 any renamed member is a hard crash on the other version, and a build against one version proves nothing about the other. Add new finds here.
 
 `./gradlew build` makes the +26.1 jar, `./gradlew build -PmcTarget=26.3` the +26.3 jar (pins in `gradle-26.3.properties`). A file under `src/mc26_3/{java,resources}` replaces the same-named file of `src/main`; `src/mc26_3/remove.txt` lists main files the 26.3 jar drops (the two Legacy mixins). `verifyMixinClasses` (part of `check`) fails when a mixins.json entry has no class in that variant. Check each jar against the versions it claims, without starting the game: `python <minecraft-mods skill>/scripts/linkcheck.py <jar> <mapped minecraft jar>`.
@@ -150,3 +150,16 @@ every other mixin in this mod down with it.
 | Mouse buttons | left 0, right 1 | left 1, right 3 (`InputConstants.MOUSE_BUTTON_*`) | `MouseButtons` compares with the constants; each jar inlines its own values, so no overlay |
 | `RenderPipeline` package | `com.mojang.blaze3d.pipeline` | `com.mojang.renderpearl.api.pipeline` | `GuiSprites`: reflection in main, direct calls in `src/mc26_3` |
 | Gui/Hud and AdvancementsScreen extract pairs | Legacy (26.1) and Modern (26.2) twins chosen by `RareFishFinderMixinPlugin` | Modern only | Legacy mixins in `remove.txt`; `src/mc26_3` carries its own mixins.json and plugin |
+
+## 26.4 is a separate jar
+
+`./gradlew build -PmcTarget=26.4` produces `rarefishfinder-X.Y.Z+26.4.jar` (pins in `gradle-26.4.properties`, `minecraft >=26.4`, Fabric
+Loader 0.20 or later). The layers stack: `src/mc26_4` over `src/mc26_3` over `src/main`, and the last same-named file wins.
+
+| What | Up to 26.3 | 26.4 | Fix |
+|---|---|---|---|
+| Screen drawing | `extractBackground` and `extractRenderState` take mouse and partial tick | only `GuiGraphicsExtractor`; the rest is `graphics.mouseX()`, `mouseY()`, `partialTicks()` | `ModScreen` base class, replaced in `src/mc26_4` |
+| Textured drawing | `RenderPipelines.GUI_TEXTURED` | `client.gui.GuiPipeline.TEXTURED` | `GuiSprites`, replaced in `src/mc26_4` |
+| Mixins on HUD, container and advancement drawing | extra mouse or `DeltaTracker` arguments | gone | handlers take only `CallbackInfo` and what they use through `@Local(argsOnly = true)`, so one source fits every version |
+| Dye color of a fish | `DyeColor.getTextureDiffuseColor()` | `CommonColors.TEXTURE_TINT_COLORS.pick(color)` | `GuiSprites.dye` |
+| Toast sound | `SoundEvent` | `Holder<SoundEvent>` | `FanfareToast`, replaced in `src/mc26_4` |

@@ -9,9 +9,6 @@ import net.minecraft.client.gui.components.toasts.Toast;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The big moments: a pattern page filled, all commons, all solids, or the
@@ -19,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * the milestone as the icon. Shown instead of the plain new-catch toast,
  * and a little longer.
  */
-public final class CelebrationToast implements Toast {
+public final class CelebrationToast extends FanfareToast {
 
     private static final Identifier BACKGROUND_SPRITE = Identifier.withDefaultNamespace("toast/advancement");
     private static final double DISPLAY_MS = 8000.0;
@@ -49,8 +46,8 @@ public final class CelebrationToast implements Toast {
     }
 
     @Override
-    public @Nullable SoundEvent getSoundEvent() {
-        return SoundEvents.UI_TOAST_CHALLENGE_COMPLETE;
+    protected boolean hasFanfare() {
+        return true;
     }
 
     @Override
