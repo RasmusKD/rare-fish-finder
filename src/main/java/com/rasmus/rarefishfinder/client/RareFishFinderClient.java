@@ -8,6 +8,8 @@ import com.rasmus.rarefishfinder.gui.SyntheticAdvancementToasts;
 import com.rasmus.rarefishfinder.config.TropicalFishConfig;
 import com.rasmus.rarefishfinder.tooltip.FishTooltip;
 import com.rasmus.rarefishfinder.tooltip.FishTooltipRenderer;
+import com.rasmus.rarefishfinder.util.FishNames;
+import com.rasmus.rarefishfinder.util.RareFishVariants;
 import net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.world.InteractionResult;
@@ -19,6 +21,7 @@ import me.shedaniel.autoconfig.AutoConfig;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -167,27 +170,13 @@ public class RareFishFinderClient implements ClientModInitializer {
                             || field.getName().equals("onlyTropicalFishOnXaeroMap"));
         }
 
-        // A water bucket used on a tropical fish is this client's own catch:
-        // count it and mark the variant collected.
         UseEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
-            if (entity instanceof TropicalFish fish
-                    && player.getItemInHand(hand).is(Items.WATER_BUCKET)) {
-                // Our name tag is a spotting aid; without this strip it
-                // follows the fish into the bucket item's custom name and
-                // duplicates what the tooltip already shows. Runs on both
-                // sides so the singleplayer server copy is stripped too.
-                if (fish.hasCustomName()) {
-                    fish.setCustomName(null);
-                    fish.setCustomNameVisible(false);
-                }
-                if (level.isClientSide()) {
-                    int packed = FishCollection.packedOf(fish);
-                    boolean wasNew = FishCollection.addCatch(packed);
-                    if (wasNew && TropicalFishConfig.get().newCatchToasts) {
-                        Toasts.show(milestoneToast(
-                                packed, com.rasmus.rarefishfinder.util.RareFishVariants.isRare(fish)));
-                    }
-                }
+            if (entity instanceof TropicalFish fish && player instanceof LocalPlayer local
+                    && !player.isSpectator() && player.getItemInHand(hand).is(Items.WATER_BUCKET)) {
+                // The label is a spotting aid and must not follow the fish
+                // into the bucket item's name.
+                FishNames.removeLabel(fish);
+                PendingCatches.add(local, fish);
             }
             return InteractionResult.PASS;
         });
@@ -221,6 +210,16 @@ public class RareFishFinderClient implements ClientModInitializer {
         );
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.level == null) {
+                FishCollection.forgetLevel();
+                FishTooltipRenderer.forgetLevel();
+            }
+            PendingCatches.tick(client, packed -> {
+                if (FishCollection.addCatch(packed) && TropicalFishConfig.get().newCatchToasts) {
+                    Toasts.show(milestoneToast(packed, RareFishVariants.isRare(packed)));
+                }
+            });
+
             while (collectionKeyBinding.consumeClick()) {
                 if (noScreenOpen(client)) {
                     client.setScreenAndShow(new CollectionScreen());
