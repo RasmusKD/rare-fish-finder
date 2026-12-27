@@ -1,13 +1,9 @@
 package com.rasmus.rarefishfinder.collection;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
@@ -16,8 +12,6 @@ import net.minecraft.world.entity.animal.fish.TropicalFish;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Per-server record of which tropical fish variants have been collected in a
@@ -26,8 +20,6 @@ import org.slf4j.LoggerFactory;
  * countable, because they are events.
  */
 public final class FishCollection {
-    private static final Logger LOGGER = LoggerFactory.getLogger("rarefishfinder");
-
     // 12 patterns x 16 base x 16 pattern colors. Black included: it spawns
     // naturally on Java since 1.19.3 (originally excluded by design).
     public static final int TOTAL_VARIANTS = TropicalFish.Pattern.values().length
@@ -36,6 +28,7 @@ public final class FishCollection {
     private static final Map<Integer, Entry> entries = new HashMap<>();
     private static String loadedKey;
     private static Level loadedLevel;
+    private static boolean saveAllowed = true;
 
     // Mirror of the collected variant ids, safe to read every frame from the
     // glow hook without touching key computation or disk.
@@ -130,20 +123,6 @@ public final class FishCollection {
         return -1;
     }
 
-    /** Inverse of {@link #numberOf}: collection number back to packed id. */
-    public static int packedFromNumber(int number) {
-        int colors = net.minecraft.world.item.DyeColor.values().length;
-        int n = number - 1;
-        if (n < 0 || n >= TOTAL_VARIANTS) {
-            return -1;
-        }
-        var patterns = net.minecraft.world.entity.animal.fish.TropicalFish.Pattern.values();
-        return new net.minecraft.world.entity.animal.fish.TropicalFish.Variant(
-                patterns[n / (colors * colors)],
-                net.minecraft.world.item.DyeColor.byId((n / colors) % colors),
-                net.minecraft.world.item.DyeColor.byId(n % colors)).getPackedId();
-    }
-
     /**
      * Canonical collection number, 1..TOTAL_VARIANTS: patterns in declaration
      * order, then base color, then pattern color. The numbering the toast
@@ -169,11 +148,7 @@ public final class FishCollection {
      * switch, dimension change).
      */
     public static boolean isCollectedFast(int packed) {
-        Level level = Minecraft.getInstance().level;
-        if (level != loadedLevel) {
-            loadedLevel = level;
-            ensureLoaded();
-        }
+        ensureLoaded();
         return collectedFast.contains(packed);
     }
 
@@ -231,65 +206,64 @@ public final class FishCollection {
         return entries.get(packed);
     }
 
+    /** Lets go of the world after a disconnect. */
+    public static void forgetLevel() {
+        loadedLevel = null;
+    }
+
     /**
-     * Collections are meaningful per server, so the file is keyed by the
-     * server address. Switching servers swaps the loaded set transparently.
+     * Collections are meaningful per server or world, so each has its own
+     * file, and switching swaps the loaded set. The key is only worked out
+     * again when the level object changes.
      */
     private static void ensureLoaded() {
-        String key = currentKey();
-        if (key.equals(loadedKey)) {
+        Level level = Minecraft.getInstance().level;
+        if (level != null && level == loadedLevel) {
+            return;
+        }
+        loadedLevel = level;
+        Key key = currentKey();
+        if (key.name().equals(loadedKey)) {
             return;
         }
         entries.clear();
         collectedFast.clear();
-        loadedKey = key;
-        Path file = fileFor(key);
-        if (!Files.exists(file)) {
-            return;
-        }
-        try {
-            JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-            for (Map.Entry<String, JsonElement> e : root.entrySet()) {
-                JsonObject o = e.getValue().getAsJsonObject();
-                Entry entry = new Entry();
-                entry.collected = o.has("collected") && o.get("collected").getAsBoolean();
-                entry.catches = o.has("catches") ? o.get("catches").getAsInt() : 0;
-                int packedKey = Integer.parseInt(e.getKey());
-                entries.put(packedKey, entry);
-                if (entry.collected) {
-                    collectedFast.add(packedKey);
-                }
+        loadedKey = key.name();
+        CollectionFile.Loaded loaded = CollectionFile.read(directory(), key.name(), key.legacyName());
+        saveAllowed = loaded.saveAllowed();
+        entries.putAll(loaded.entries());
+        entries.forEach((packed, entry) -> {
+            if (entry.collected) {
+                collectedFast.add(packed);
             }
-        } catch (IOException | RuntimeException e) {
-            LOGGER.warn("Could not read fish collection {}", file, e);
-        }
+        });
     }
 
     private static void save() {
-        if (loadedKey == null) {
-            return;
-        }
-        JsonObject root = new JsonObject();
-        for (Map.Entry<Integer, Entry> e : entries.entrySet()) {
-            JsonObject o = new JsonObject();
-            o.addProperty("collected", e.getValue().collected);
-            o.addProperty("catches", e.getValue().catches);
-            root.add(String.valueOf(e.getKey()), o);
-        }
-        Path file = fileFor(loadedKey);
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, root.toString());
-        } catch (IOException e) {
-            LOGGER.warn("Could not save fish collection {}", file, e);
+        if (loadedKey != null && saveAllowed) {
+            CollectionFile.write(directory(), loadedKey, entries);
         }
     }
 
-    private static String currentKey() {
+    /** The file's name, and the name earlier versions gave the same place. */
+    private record Key(String name, String legacyName) {
+        private Key(String name) {
+            this(name, name);
+        }
+    }
+
+    private static Key currentKey() {
         var minecraft = Minecraft.getInstance();
         var server = minecraft.getCurrentServer();
         if (server != null && server.ip != null) {
-            return sanitize(server.ip);
+            String legacy = CollectionFile.legacyName(server.ip);
+            if (server.isLan()) {
+                // A LAN world gets a new port every time it is opened.
+                int port = server.ip.lastIndexOf(':');
+                String host = port < 0 ? server.ip : server.ip.substring(0, port);
+                return new Key("lan-" + CollectionFile.uniqueName(host.toLowerCase(Locale.ROOT)), legacy);
+            }
+            return new Key(CollectionFile.uniqueName(server.ip.toLowerCase(Locale.ROOT)), legacy);
         }
         // Singleplayer: key by the world's save folder, so every world gets
         // its own collection instead of all sharing one.
@@ -297,17 +271,12 @@ public final class FishCollection {
         if (integrated != null) {
             String folder = integrated.getWorldPath(LevelResource.ROOT)
                     .normalize().getFileName().toString();
-            return "sp-" + sanitize(folder);
+            return new Key("sp-" + CollectionFile.uniqueName(folder), "sp-" + CollectionFile.legacyName(folder));
         }
-        return "local";
+        return new Key("local");
     }
 
-    private static String sanitize(String raw) {
-        return raw.toLowerCase().replaceAll("[^a-z0-9._-]", "_");
-    }
-
-    private static Path fileFor(String key) {
-        return FabricLoader.getInstance().getConfigDir()
-                .resolve("rarefishfinder").resolve("collection-" + key + ".json");
+    private static Path directory() {
+        return FabricLoader.getInstance().getConfigDir().resolve("rarefishfinder");
     }
 }

@@ -3,15 +3,21 @@ plugins {
     id 'maven-publish'
 }
 
-// -PmcTarget=26.3 builds the 26.3 jar: pins from gradle-26.3.properties plus the
-// sources under src/mc26_3, which replace same-named files of src/main.
-if (project.findProperty('mcTarget') == '26.3') {
+// One jar per Minecraft line. -PmcTarget=26.3 or 26.4 takes its pins from
+// gradle-<line>.properties and lays the overlays of every line up to and
+// including it over src/main (see below); without it the 26.1/26.2 jar is built.
+def mcTarget = project.findProperty('mcTarget') ?: '26.1'
+def overlayLines = ['26.3', '26.4']
+def mcRanges = ['26.1': '>=26.1 <26.3', '26.3': '>=26.3 <26.4', '26.4': '>=26.4']
+if (!mcRanges.containsKey(mcTarget)) {
+    throw new GradleException("Unknown mcTarget ${mcTarget}, expected one of ${mcRanges.keySet()}")
+}
+if (mcTarget != '26.1') {
     def pins = new Properties()
-    file('gradle-26.3.properties').withInputStream { pins.load(it) }
+    file("gradle-${mcTarget}.properties").withInputStream { pins.load(it) }
     pins.each { k, v -> project.setProperty(k as String, v as String) }
 }
-def modern = project.minecraft_version.startsWith('26.3')
-def mcLabel = modern ? '26.3' : '26.1'
+def mcLabel = mcTarget
 
 version = "${project.mod_version}+${mcLabel}"
 group = project.maven_group
@@ -64,6 +70,14 @@ dependencies {
     if (project.hasProperty('fancyToastsTest')) {
         localRuntime "maven.modrinth:fancy-toasts:${project.fancyToastsTest}"
     }
+
+    testImplementation platform("org.junit:junit-bom:5.11.4")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
 
 // Headless client gametest (src/gametest, dev only, never in the jar):
@@ -79,44 +93,43 @@ fabricApi {
     }
 }
 
-// The 26.3 jar is built from src/main plus src/mc26_3: a file under src/mc26_3/{java,resources}
-// replaces the same-named file of src/main, and src/mc26_3/remove.txt lists src/main files
-// (relative to java/ or resources/) that the 26.3 jar drops.
-def overlaid = [] as Set
-def removed = [] as Set
-def overlayRoot = file('src/mc26_3')
-['java', 'resources'].each { kind ->
-    def dir = new File(overlayRoot, kind)
-    if (dir.exists()) {
-        dir.eachFileRecurse { f ->
-            if (f.isFile()) {
-                overlaid << ("${kind}/" + dir.toPath().relativize(f.toPath()).toString().replace(File.separator, '/')).toString()
+// Overlays: src/mc26_3 is laid over src/main for 26.3 and later, src/mc26_4 over
+// both for 26.4 and later. A file in a later layer replaces the same-named file of
+// every earlier one, and remove.txt lists files (as java/... or resources/...)
+// that this layer drops from the earlier ones.
+def layers = ['src/main'] + overlayLines.findAll { it <= mcTarget }.collect { 'src/mc' + it.replace('.', '_') }
+def hidden = [:]
+def later = [] as Set
+layers.reverse().each { layer ->
+    hidden[layer] = new HashSet(later)
+    ['java', 'resources'].each { kind ->
+        def dir = file("${layer}/${kind}")
+        if (dir.exists()) {
+            dir.eachFileRecurse { f ->
+                if (f.isFile()) {
+                    later << ("${kind}/" + dir.toPath().relativize(f.toPath()).toString().replace(File.separator, '/')).toString()
+                }
             }
         }
     }
-}
-def removeList = new File(overlayRoot, 'remove.txt')
-if (removeList.exists()) {
-    removeList.eachLine { l -> if (l.trim() && !l.startsWith('#')) removed << l.trim() }
-}
-def replacedInMain = { String kind, element ->
-    def path = element.file.path.replace(File.separator, '/')
-    element.file.isFile() && path.contains("/src/main/${kind}/") &&
-            (overlaid.contains("${kind}/${element.relativePath.pathString}".toString()) ||
-                    removed.contains("${kind}/${element.relativePath.pathString}".toString()))
-}
-if (modern) {
-    sourceSets.main.java {
-        srcDir 'src/mc26_3/java'
-        exclude { element -> replacedInMain('java', element) }
+    def removeList = file("${layer}/remove.txt")
+    if (removeList.exists()) {
+        removeList.eachLine { l -> if (l.trim() && !l.startsWith('#')) later << l.trim() }
     }
-    sourceSets.main.resources {
-        srcDir 'src/mc26_3/resources'
-        exclude { element -> replacedInMain('resources', element) }
+}
+if (layers.size() > 1) {
+    ['java', 'resources'].each { kind ->
+        sourceSets.main[kind].srcDirs = layers.collect { file("${it}/${kind}") }.findAll { it.exists() }
+        sourceSets.main[kind].exclude { element ->
+            def path = element.file.path.replace(File.separator, '/')
+            def layer = layers.find { path.contains("/${it}/${kind}/".toString()) }
+            layer != null && element.file.isFile() &&
+                    hidden[layer].contains("${kind}/${element.relativePath.pathString}".toString())
+        }
     }
 }
 
-def mcRange = modern ? '>=26.3' : '>=26.1 <26.3'
+def mcRange = mcRanges[mcTarget]
 
 processResources {
     inputs.property "version", project.version
