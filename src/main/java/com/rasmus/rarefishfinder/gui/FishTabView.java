@@ -45,10 +45,6 @@ public final class FishTabView {
 
     private static final ItemStack ICON = new ItemStack(Items.TROPICAL_FISH_BUCKET);
 
-    private static final Identifier TAB_FIRST = Identifier.withDefaultNamespace("advancements/tab_above_left");
-    private static final Identifier TAB_FIRST_SEL = Identifier.withDefaultNamespace("advancements/tab_above_left_selected");
-    private static final Identifier TAB_MIDDLE = Identifier.withDefaultNamespace("advancements/tab_above_middle");
-    private static final Identifier TAB_MIDDLE_SEL = Identifier.withDefaultNamespace("advancements/tab_above_middle_selected");
     private static final Identifier BACKGROUND = Identifier.withDefaultNamespace("textures/block/prismarine_bricks.png");
     private static final Identifier FRAME_TASK = Identifier.withDefaultNamespace("advancements/task_frame_unobtained");
     private static final Identifier FRAME_TASK_DONE = Identifier.withDefaultNamespace("advancements/task_frame_obtained");
@@ -90,13 +86,38 @@ public final class FishTabView {
         return (screenHeight - WINDOW_HEIGHT) / 2;
     }
 
-    public boolean selected() {
-        return selected;
-    }
+    /** Where vanilla would put the tab with this index: above, below, left, then right. */
+    private record Slot(int x, int y, int width, int height, int iconX, int iconY, String side, String part) {
 
-    private int tabIndex(Map<AdvancementHolder, AdvancementTab> tabs) {
-        // ABOVE holds eight tabs; land after the real ones, clamped to the row.
-        return Math.min(tabs.size(), 7);
+        static Slot after(Map<AdvancementHolder, AdvancementTab> tabs) {
+            int index = tabs.size();
+            if (index < 8) {
+                return new Slot(32 * index, -28, 28, 32, 6, 9, "above", part(index, 8, "left", "right"));
+            }
+            index -= 8;
+            if (index < 8) {
+                return new Slot(32 * index, WINDOW_HEIGHT - 4, 28, 32, 6, 6, "below", part(index, 8, "left", "right"));
+            }
+            index -= 8;
+            if (index < 5) {
+                return new Slot(-28, 28 * index, 32, 28, 10, 5, "left", part(index, 5, "top", "bottom"));
+            }
+            index = Math.min(index - 5, 4);
+            return new Slot(WINDOW_WIDTH - 4, 28 * index, 32, 28, 6, 5, "right", part(index, 5, "top", "bottom"));
+        }
+
+        private static String part(int index, int count, String first, String last) {
+            return index == 0 ? first : index == count - 1 ? last : "middle";
+        }
+
+        Identifier sprite(boolean selected) {
+            return Identifier.withDefaultNamespace(
+                    "advancements/tab_" + side + "_" + part + (selected ? "_selected" : ""));
+        }
+
+        boolean contains(int xo, int yo, double mouseX, double mouseY) {
+            return mouseX > xo + x && mouseX < xo + x + width && mouseY > yo + y && mouseY < yo + y + height;
+        }
     }
 
     private static int nodeX(int i) {
@@ -110,15 +131,10 @@ public final class FishTabView {
     /** The tab button, plus our page when it is the selected one. */
     public void drawTab(Font font, Map<AdvancementHolder, AdvancementTab> tabs,
             GuiGraphicsExtractor graphics, int xo, int yo, int mouseX, int mouseY) {
-        int index = tabIndex(tabs);
-        int tx = xo + 32 * index;
-        int ty = yo - 28;
-        Identifier sprite = index == 0
-                ? (selected ? TAB_FIRST_SEL : TAB_FIRST)
-                : (selected ? TAB_MIDDLE_SEL : TAB_MIDDLE);
-        GuiSprites.blitSprite(graphics, sprite, tx, ty, 28, 32);
-        graphics.fakeItem(ICON, tx + 6, ty + 9);
-        if (mouseX > tx && mouseX < tx + 28 && mouseY > ty && mouseY < ty + 32) {
+        Slot slot = Slot.after(tabs);
+        GuiSprites.blitSprite(graphics, slot.sprite(selected), xo + slot.x, yo + slot.y, slot.width, slot.height);
+        graphics.fakeItem(ICON, xo + slot.x + slot.iconX, yo + slot.y + slot.iconY);
+        if (slot.contains(xo, yo, mouseX, mouseY)) {
             graphics.setTooltipForNextFrame(font, Component.literal("Fish Collection"), mouseX, mouseY);
         }
 
@@ -239,9 +255,7 @@ public final class FishTabView {
         }
         int xo = originX(screenWidth);
         int yo = originY(screenHeight);
-        int tx = xo + 32 * tabIndex(tabs);
-        int ty = yo - 28;
-        if (event.x() > tx && event.x() < tx + 28 && event.y() > ty && event.y() < ty + 32) {
+        if (Slot.after(tabs).contains(xo, yo, event.x(), event.y())) {
             selected = true;
             return true;
         }

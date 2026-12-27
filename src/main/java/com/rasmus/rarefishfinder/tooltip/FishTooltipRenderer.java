@@ -14,7 +14,6 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.fish.TropicalFish;
@@ -241,10 +240,14 @@ public final class FishTooltipRenderer implements ClientTooltipComponent {
             return displayFish;
         }
 
-        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(TROPICAL_FISH_TYPE_ID);
-        Entity created = type.create(level, EntitySpawnReason.MOB_SUMMONED);
-        if (!(created instanceof TropicalFish fish)) {
-            return null;
+        if (displayFish == null || displayFishLevel != level) {
+            EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(TROPICAL_FISH_TYPE_ID);
+            if (!(type.create(level, EntitySpawnReason.MOB_SUMMONED) instanceof TropicalFish created)) {
+                return null;
+            }
+            created.setId(DISPLAY_FISH_ID);
+            displayFish = created;
+            displayFishLevel = level;
         }
 
         TropicalFish.Variant variant = new TropicalFish.Variant(packed);
@@ -253,13 +256,16 @@ public final class FishTooltipRenderer implements ClientTooltipComponent {
         carrier.set(DataComponents.TROPICAL_FISH_BASE_COLOR, variant.baseColor());
         carrier.set(DataComponents.TROPICAL_FISH_PATTERN_COLOR, variant.patternColor());
 
-        fish.setId(DISPLAY_FISH_ID);
-        fish.applyComponentsFromItemStack(carrier);
-
-        displayFish = fish;
-        displayFishLevel = level;
+        displayFish.applyComponentsFromItemStack(carrier);
         displayFishVariant = packed;
-        return fish;
+        return displayFish;
+    }
+
+    /** Lets go of the world after a disconnect. */
+    public static void forgetLevel() {
+        displayFish = null;
+        displayFishLevel = null;
+        displayFishVariant = -1;
     }
 
     /**
